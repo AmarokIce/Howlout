@@ -54,7 +54,8 @@ public final class HandlerCore {
   static void checkMailbox() {
     try {
       final Message msg = getMessage();
-      final MailInboxEvent event = new MailInboxEvent(true, msg.getFrom()[0].toString(), msg);
+      final String sender = msg.getFrom()[0].toString();
+      final MailInboxEvent event = new MailInboxEvent(ManagerUsers.hasUser(sender), sender, msg);
       ProjectMain.EVENT_BUS.post(event);
       if (!event.isShouldPost()) {
         return;
@@ -89,12 +90,27 @@ public final class HandlerCore {
 
   static Message getMessage() throws MessagingException {
     final Session session = Session.getInstance(INBOX.get(), AUTH.get());
-    Store store = session.getStore("imap");
+    final Store store = session.getStore("imap");
     store.connect();
 
-    Folder mbox = store.getFolder("INBOX");
+    final Folder inbox = store.getFolder("INBOX");
+    final Folder mkbox = store.getFolder("MARK");
 
-    mbox.open(Folder.READ_WRITE);
-    return mbox.getMessage(0);
+    if (!mkbox.exists()) {
+      mkbox.create(Folder.HOLDS_MESSAGES);
+    }
+
+    mkbox.open(Folder.READ_WRITE);
+    inbox.open(Folder.READ_WRITE);
+    
+    final Message msg = inbox.getMessage(0);
+    inbox.copyMessages(new Message[] { msg }, mkbox);
+    msg.setFlag(Flags.Flag.DELETED, true);
+    inbox.expunge();
+    
+    inbox.close();
+    mkbox.close();
+    
+    return msg;
   }
 }

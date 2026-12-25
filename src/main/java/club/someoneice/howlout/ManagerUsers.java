@@ -27,6 +27,10 @@ public final class ManagerUsers {
     USERS = Maps.newConcurrentMap();
     USER_FILE = new File("howlout.user.json5");
   }
+  
+  static boolean hasUser(final String email) {
+    return USERS.containsKey(email);
+  }
 
   static Map<String, String> getUsers() {
     return ImmutableMap.copyOf(USERS);
