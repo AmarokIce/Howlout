@@ -9,8 +9,10 @@ import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 
+import javax.annotation.Nullable;
 import java.io.IOException;
 import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -21,12 +23,12 @@ public final class HandlerCore {
   private static final Supplier<Properties> INBOX =
       Suppliers.memoize(() -> {
         final Properties config = new Properties();
-        config.put("mail.imap.host", ProjectConfig.INSTANCE.INBOX_HOST);
-        config.put("mail.imap.port", ProjectConfig.INSTANCE.INBOX_PORT);
-        config.put("mail.imap.ssl", ProjectConfig.INSTANCE.SSL);
-        config.put("mail.imap.auth", true);
-        config.put("mail.imap.user", ProjectConfig.INSTANCE.USER_EMAIL);
-        config.put("mail.imap.pass", ProjectConfig.INSTANCE.USER_PASSWORD);
+        config.put("mail.imaps.host", ProjectConfig.INSTANCE.INBOX_HOST);
+        config.put("mail.imaps.port", ProjectConfig.INSTANCE.INBOX_PORT);
+        config.put("mail.imaps.ssl.enable", ProjectConfig.INSTANCE.SSL);
+        config.put("mail.imaps.auth", true);
+        config.put("mail.imaps.user", ProjectConfig.INSTANCE.USER_EMAIL);
+        config.put("mail.imaps.pass", ProjectConfig.INSTANCE.USER_PASSWORD);
         return config;
       });
   
@@ -35,6 +37,7 @@ public final class HandlerCore {
         final Properties config = new Properties();
         config.put("mail.smtp.host", ProjectConfig.INSTANCE.POST_HOST);
         config.put("mail.smtp.port", ProjectConfig.INSTANCE.POST_PORT);
+        config.put("mail.smtp.ssl.enable", ProjectConfig.INSTANCE.SSL);
         config.put("mail.smtp.auth", true);
         config.put("mail.smtp.user", ProjectConfig.INSTANCE.USER_EMAIL);
         config.put("mail.smtp.pass", ProjectConfig.INSTANCE.USER_PASSWORD);
@@ -51,26 +54,22 @@ public final class HandlerCore {
             }
           });
 
+  
+  private static final Session INBOX_SESSION = Session.getInstance(INBOX.get(), AUTH.get());
+  private static final Session POST_SESSION = Session.getInstance(POSTER.get(), AUTH.get());
+  
+  
   static void checkMailbox() {
     try {
-      final Message msg = getMessage();
-      final String sender = msg.getFrom()[0].toString();
-      final MailInboxEvent event = new MailInboxEvent(ManagerUsers.hasUser(sender), sender, msg);
-      ProjectMain.EVENT_BUS.post(event);
-      if (!event.isShouldPost()) {
-        return;
-      }
-      
-      sendToOther(msg);
+      getMessage();
     } catch (final MessagingException | IOException e) {
-      return;
+      ProjectMain.LOGGER.error(e);
     }
   }
   
-  static void sendToOther(final Message from) throws MessagingException, AddressException, IOException {
-    final Session session = Session.getInstance(POSTER.get(), AUTH.get());
-    final MimeMessage msg = new MimeMessage(session);
-    final Set<String> users = ManagerUsers.getUserWithoutSender(from.getFrom()[0].toString());
+  static void sendToOther(final Message from, final String sender) throws MessagingException, IOException {
+    final MimeMessage msg = new MimeMessage(POST_SESSION);
+    final Set<String> users = ManagerUsers.getUserWithoutSender(sender);
     final List<Address> addresses = Lists.newArrayList();
     for (final String user : users) {
       try {
@@ -82,18 +81,18 @@ public final class HandlerCore {
     }
     
     msg.setSubject(from.getSubject());
-    msg.setFrom(from.getFrom()[0]);
+    msg.setFrom(ProjectConfig.INSTANCE.USER_EMAIL);
     msg.setRecipients(Message.RecipientType.TO, addresses.toArray(new Address[0]));
     msg.setText(from.getContent().toString());
+    msg.setContent(from.getContent().toString(), "text/plain; charset=UTF-8");
+    
     Transport.send(msg);
   }
 
-  static Message getMessage() throws MessagingException {
-    final Session session = Session.getInstance(INBOX.get(), AUTH.get());
-    final Store store = session.getStore("imap");
+  static void getMessage() throws MessagingException, IOException {
+    final Store store = INBOX_SESSION.getStore("imaps");
     store.connect();
-
-    final Folder inbox = store.getFolder("INBOX");
+    final Folder inbox = store.getFolder("Inbox");
     final Folder mkbox = store.getFolder("MARK");
 
     if (!mkbox.exists()) {
@@ -103,14 +102,31 @@ public final class HandlerCore {
     mkbox.open(Folder.READ_WRITE);
     inbox.open(Folder.READ_WRITE);
     
-    final Message msg = inbox.getMessage(0);
+
+    final Message msg = inbox.getMessage(1);
+    if (Objects.isNull(msg)) {
+      inbox.close();
+      mkbox.close();
+      store.close();
+      return;
+    }
+    
+    final String sender = ((InternetAddress) msg.getFrom()[0]).getAddress();
+    final MailInboxEvent event = new MailInboxEvent(ManagerUsers.hasUser(sender), sender, msg);
+    ProjectMain.EVENT_BUS.post(event);
+    if (!event.isShouldPost()) {
+      inbox.close();
+      mkbox.close();
+      store.close();
+      return;
+    }
+    
+    sendToOther(msg, sender);
+    
     inbox.copyMessages(new Message[] { msg }, mkbox);
-    msg.setFlag(Flags.Flag.DELETED, true);
-    inbox.expunge();
     
     inbox.close();
     mkbox.close();
-    
-    return msg;
+    store.close();
   }
 }

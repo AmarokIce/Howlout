@@ -97,16 +97,16 @@ public final class ProjectConfig {
         .put("Mail Refreshing Time", Nodes.asInt(this.REFRESH_TIME))
         .enterLine()
         .addNote("用户邮箱与密码")
-        .put("User E-Mail", Nodes.asString(this.USER_EMAIL))
-        .put("User Password", Nodes.asString(this.USER_PASSWORD))
+        .put("User E-Mail", Nodes.asString(""))
+        .put("User Password", Nodes.asString(""))
         .enterLine()
         .addNote("收信服务器")
-        .put("Mail Inbox Host", Nodes.asString(this.INBOX_HOST))
+        .put("Mail Inbox Host", Nodes.asString(""))
         .put("Mail Inbox Port", Nodes.asInt(this.INBOX_PORT))
         .put("SSL", Nodes.asBoolean(this.SSL))
         .enterLine()
         .addNote("发信服务器")
-        .put("Mail Post Host", Nodes.asString(this.POST_HOST))
+        .put("Mail Post Host", Nodes.asString(""))
         .put("Mail Post Port", Nodes.asInt(this.POST_PORT));
 
     final String dat = builder.build();
@@ -128,6 +128,7 @@ public final class ProjectConfig {
       if (!this.configFile.createNewFile()) {
         throw new RuntimeException("The file howlout.json5 is ready!");
       }
+      this.save();
       ProjectMain.LOGGER.warn("Please modified the config file.");
       throw new RuntimeException("Please modified the config file.");
     } catch (final IOException e) {

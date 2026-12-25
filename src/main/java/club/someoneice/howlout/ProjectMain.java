@@ -30,7 +30,8 @@ public final class ProjectMain {
 
     final HandlerServer server = new HandlerServer();
     final ScheduledExecutorService ses = new ScheduledThreadPoolExecutor(1);
-
+    
+    HandlerCore.checkMailbox();
     server.start();
     ses.schedule(HandlerCore::checkMailbox, ProjectConfig.INSTANCE.REFRESH_TIME, TimeUnit.MINUTES);
     EVENT_BUS.register(new ProjectMain());
